@@ -3,8 +3,12 @@ import tensorflow as tf
 import gradio as gr
 import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw
+from pathlib import Path
 
-model = tf.keras.models.load_model("modelo_mnist.keras")
+MODEL_DIR = Path(__file__).resolve().parent
+dense_model = tf.keras.models.load_model(MODEL_DIR / "modelo_mnist.keras")
+cnn_model_path = MODEL_DIR / "modelo_cnn_mnist.keras"
+cnn_model = tf.keras.models.load_model(cnn_model_path) if cnn_model_path.exists() else None
 MAX_DIGITS = 4
 
 
@@ -99,7 +103,7 @@ def preprocess(image):
 
 def predict(image):
     digits_input, binary_mask, bounds = preprocess(image)
-    probabilities = model.predict(digits_input, verbose=0)
+    probabilities = dense_model.predict(digits_input, verbose=0)
     digits = "".join(map(str, probabilities.argmax(axis=1)))
     fig, ax = plt.subplots(figsize=(7, 3))
     positions = np.arange(10)
@@ -126,17 +130,82 @@ def predict(image):
     )
     return digits, fig, binary_mask, marked_regions, preview
 
+
+def predict_cnn(image):
+    if cnn_model is None:
+        raise gr.Error("El modelo CNN todavía no está disponible. Ejecutá primero train_cnn.py.")
+
+    digits_input, binary_mask, bounds = preprocess(image)
+    if len(digits_input) == 0:
+        raise gr.Error("No encontré dígitos separados del fondo.")
+    cnn_input = np.asarray(digits_input, dtype=np.float32).reshape(-1, 28, 28, 1)
+    probabilities = cnn_model.predict(cnn_input, verbose=0)
+    digits = "".join(map(str, probabilities.argmax(axis=1)))
+
+    fig, ax = plt.subplots(figsize=(7, 3))
+    positions = np.arange(10)
+    width = 0.8 / len(probabilities)
+    for index, values in enumerate(probabilities):
+        ax.bar(
+            positions - 0.4 + width / 2 + index * width,
+            values,
+            width=width,
+            label=f"Posición {index + 1}",
+        )
+    ax.set(xticks=positions, ylim=(0, 1), xlabel="Dígito", ylabel="Probabilidad")
+    if len(probabilities) > 1:
+        ax.legend()
+
+    marked_regions = image_on_white(image)
+    draw = ImageDraw.Draw(marked_regions)
+    line_width = max(2, round(max(marked_regions.size) / 250))
+    for index, (left, top, right, bottom) in enumerate(bounds, start=1):
+        draw.rectangle((left, top, right, bottom), outline="red", width=line_width)
+        draw.text((left, max(0, top - 14)), str(index), fill="red", stroke_width=1, stroke_fill="white")
+
+    preview = np.zeros((28, 28 * len(cnn_input) + 4 * (len(cnn_input) - 1)), dtype=np.float32)
+    for index, digit in enumerate(digits_input):
+        start = index * 32
+        preview[:, start:start + 28] = digit
+    preview = Image.fromarray((preview * 255).astype(np.uint8)).resize(
+        (preview.shape[1] * 8, preview.shape[0] * 8), Image.Resampling.NEAREST
+    )
+    return digits, fig, binary_mask, marked_regions, preview
+
+
 with gr.Blocks() as demo:
     gr.Markdown("# Clasificador MNIST")
-    gr.Markdown(f"Escribí hasta {MAX_DIGITS} dígitos grandes, con trazos claros y separados. La máscara muestra los trazos detectados; los cuadros rojos indican cada recorte. La entrada al modelo muestra cada recorte centrado en 28×28 píxeles.")
-    upload = gr.Image(label="Subí o pegá una imagen", type="pil", sources=["upload", "clipboard"])
-    button = gr.Button("Predecir", variant="primary")
-    number = gr.Textbox(label="Número predicho", text_align="center", scale=1)
-    chart = gr.Plot(label="Probabilidades")
-    binary_preview = gr.Image(label="Imagen en blanco y negro (trazo detectado en blanco)")
-    regions_preview = gr.Image(label="Partes analizadas (cuadros rojos)")
-    model_preview = gr.Image(label="Entrada exacta al modelo (28×28 por dígito)")
-    button.click(predict, upload, [number, chart, binary_preview, regions_preview, model_preview])
+    gr.Markdown(f"Escribí hasta {MAX_DIGITS} dígitos grandes, con trazos claros y separados.")
+
+    with gr.Tab("Red Densa"):
+        gr.Markdown("Modelo denso existente. Mantiene el preprocesamiento y la lógica originales.")
+        dense_upload = gr.Image(label="Subí o pegá una imagen", type="pil", sources=["upload", "clipboard"])
+        dense_button = gr.Button("Predecir", variant="primary")
+        dense_number = gr.Textbox(label="Número predicho", text_align="center", scale=1)
+        dense_chart = gr.Plot(label="Probabilidades")
+        dense_binary_preview = gr.Image(label="Imagen en blanco y negro (trazo detectado en blanco)")
+        dense_regions_preview = gr.Image(label="Partes analizadas (cuadros rojos)")
+        dense_model_preview = gr.Image(label="Entrada exacta al modelo (28×28 por dígito)")
+        dense_button.click(
+            predict,
+            dense_upload,
+            [dense_number, dense_chart, dense_binary_preview, dense_regions_preview, dense_model_preview],
+        )
+
+    with gr.Tab("Red Convolucional (CNN)"):
+        gr.Markdown("CNN basada en la arquitectura seleccionada del notebook.")
+        cnn_upload = gr.Image(label="Subí o pegá una imagen", type="pil", sources=["upload", "clipboard"])
+        cnn_button = gr.Button("Predecir", variant="primary")
+        cnn_number = gr.Textbox(label="Número predicho", text_align="center", scale=1)
+        cnn_chart = gr.Plot(label="Probabilidades")
+        cnn_binary_preview = gr.Image(label="Imagen en blanco y negro (trazo detectado en blanco)")
+        cnn_regions_preview = gr.Image(label="Partes analizadas (cuadros rojos)")
+        cnn_model_preview = gr.Image(label="Entrada exacta a la CNN (28×28×1 por dígito)")
+        cnn_button.click(
+            predict_cnn,
+            cnn_upload,
+            [cnn_number, cnn_chart, cnn_binary_preview, cnn_regions_preview, cnn_model_preview],
+        )
 
 if __name__ == "__main__":
     demo.launch()
