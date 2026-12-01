@@ -1,6 +1,6 @@
 # Teoría de Aprendizaje de Máquinas — UNAL Manizales
 
-**Autor:** Juan Diego Restrepo Hernández
+**Autor:** Juan Diego Restrepo Hernández, Cristian David Dorado Gomez
 **Institución:** Universidad Nacional de Colombia, sede Manizales
 **Asignatura:** Teoría de Aprendizaje de Máquinas
 
