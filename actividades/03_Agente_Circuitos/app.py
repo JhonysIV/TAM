@@ -1,201 +1,31 @@
-"""Interfaz Streamlit retro para el agente local de Circuitos y Dispositivos."""
+import runpy
+import sys
+from pathlib import Path
 
 import streamlit as st
-from ollama import ResponseError
-from pypdf.errors import PdfReadError
 
-from agent_backend import (
-    answer_question,
-    indexed_filenames,
-    index_pdfs,
-)
+PROJECT_DIR = Path(__file__).resolve().parent
+MNIST_DIR = PROJECT_DIR / "mnist"
+for import_path in (PROJECT_DIR, MNIST_DIR):
+    if str(import_path) not in sys.path:
+        sys.path.insert(0, str(import_path))
 
-MODELS = [
-    "qwen2.5:1.5b",
-    "llama3.2:3b",
-    "qwen2.5:7b",
-    "llama3.1:8b",
-]
-
+from app_mnist import render_integrated_mnist_tabs
 
 st.set_page_config(
-    page_title="Circuitos y Dispositivos | Agente local",
-    page_icon="▣",
+    page_title="Agente y Práctica MNIST",
+    page_icon="🔢",
     layout="wide",
 )
 
+st.title("Agente de Circuitos y Práctica MNIST")
+st.caption("Clasificación de dígitos, comparación de redes y consulta de documentos")
 
-st.markdown(
-    """
-    <style>
-    :root {
-        color-scheme: dark;
-        --crt-bg: #0b0f0c;
-        --crt-panel: #111912;
-        --crt-green: #33ff66;
-        --crt-amber: #ffb000;
-        --crt-muted: #9ab89f;
-    }
-    html, body, [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
-        background: var(--crt-bg);
-        color: var(--crt-green);
-        font-family: "Fira Code", "Courier New", monospace;
-    }
-    [data-testid="stHeader"] { background: transparent; }
-    [data-testid="stSidebar"] {
-        border-right: 2px solid var(--crt-green);
-    }
-    [data-testid="stMarkdownContainer"] p,
-    [data-testid="stMarkdownContainer"] li,
-    label, .stCaption {
-        color: var(--crt-muted);
-        font-family: "Fira Code", "Courier New", monospace;
-    }
-    h1, h2, h3 { color: var(--crt-green) !important; }
-    [data-testid="stChatMessage"] {
-        background: var(--crt-panel);
-        border: 1px solid var(--crt-green);
-        border-radius: 2px;
-        box-shadow: 3px 3px 0 #18321e;
-    }
-    [data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) {
-        border-color: var(--crt-amber);
-    }
-    [data-testid="stChatInput"] textarea,
-    [data-testid="stTextInput"] input {
-        background: var(--crt-panel);
-        color: var(--crt-green);
-        border: 1px solid var(--crt-green);
-        font-family: "Fira Code", "Courier New", monospace;
-    }
-    .stButton > button {
-        background: var(--crt-panel);
-        color: var(--crt-green);
-        border: 1px solid var(--crt-green);
-        border-radius: 0;
-        font-family: "Fira Code", "Courier New", monospace;
-    }
-    .stButton > button:hover {
-        color: var(--crt-bg);
-        background: var(--crt-green);
-        border-color: var(--crt-green);
-    }
-    [data-testid="stFileUploader"] section {
-        background: var(--crt-panel);
-        border: 1px dashed var(--crt-amber);
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
+dense_tab, convolutional_tab, comparison_tab, agent_tab = st.tabs(
+    ["🔵 Red densa", "🟣 Convolucional", "⚖️ Comparación", "▣ Agente"]
 )
 
-st.title("▣ CIRCUITOS Y DISPOSITIVOS")
-st.caption("AGENTE LOCAL · OLLAMA · RESPUESTAS RESPALDADAS POR TUS DOCUMENTOS")
+render_integrated_mnist_tabs(dense_tab, convolutional_tab, comparison_tab)
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-if "vectorstore" not in st.session_state:
-    st.session_state.vectorstore = None
-if "indexed_files" not in st.session_state:
-    st.session_state.indexed_files = []
-if "document_topic" not in st.session_state:
-    st.session_state.document_topic = ""
-
-with st.sidebar:
-    st.header("PANEL DE CONTROL")
-    model_name = st.selectbox("Modelo de Ollama", MODELS, index=0)
-    uploaded_files = st.file_uploader(
-        "Documentos de Circuitos y Dispositivos",
-        type=["pdf"],
-        accept_multiple_files=True,
-    )
-    document_topic = st.text_area(
-        "Explica de qué trata el documento",
-        value=st.session_state.document_topic,
-        placeholder="Ejemplo: Ley de Ohm, resistencias y circuitos serie/paralelo.",
-        help="Este tema se usará para limitar las respuestas a la información disponible en el PDF.",
-    )
-
-    if st.button("PROCESAR / INDEXAR PDF", use_container_width=True):
-        if not uploaded_files:
-            st.error("Selecciona al menos un archivo PDF.")
-        elif not document_topic.strip():
-            st.error("Explica brevemente de qué trata el documento antes de indexarlo.")
-        else:
-            with st.spinner("Añadiendo PDFs a la biblioteca local..."):
-                pdf_data = [
-                    (uploaded_file.name, uploaded_file.getvalue())
-                    for uploaded_file in uploaded_files
-                ]
-                try:
-                    st.session_state.vectorstore = index_pdfs(
-                        pdf_data,
-                        document_topic=document_topic.strip(),
-                    )
-                except (OSError, PdfReadError, ResponseError, ValueError) as error:
-                    st.error(
-                        f"No se pudieron procesar los PDFs: {error} "
-                        "Verifica que Ollama siga activo y vuelve a intentar."
-                    )
-                else:
-                    st.session_state.indexed_files = indexed_filenames(
-                        st.session_state.vectorstore
-                    )
-                    st.session_state.document_topic = document_topic.strip()
-                    st.success(
-                        f"Biblioteca temporal creada: "
-                        f"{len(st.session_state.indexed_files)} documento(s)."
-                    )
-
-    if st.session_state.indexed_files:
-        st.caption("ARCHIVOS INDEXADOS")
-        for filename in st.session_state.indexed_files:
-            st.caption(f"› {filename}")
-        st.caption("TEMA DESBLOQUEADO")
-        st.caption(st.session_state.document_topic)
-
-    if st.button("LIMPIAR CHAT", use_container_width=True):
-        st.session_state.messages = []
-        st.rerun()
-
-    if st.button("QUITAR DOCUMENTOS", use_container_width=True):
-        st.session_state.vectorstore = None
-        st.session_state.indexed_files = []
-        st.session_state.document_topic = ""
-        st.session_state.messages = []
-        st.rerun()
-
-    st.divider()
-    st.caption("Ollama debe estar instalado y ejecutándose en este equipo.")
-
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
-
-question = st.chat_input("Escribe tu pregunta sobre los documentos...")
-if question:
-    st.session_state.messages.append({"role": "user", "content": question})
-    with st.chat_message("user"):
-        st.markdown(question)
-
-    vectorstore = st.session_state.vectorstore
-    history = [
-        ("human" if message["role"] == "user" else "ai", message["content"])
-        for message in st.session_state.messages[:-1][-8:]
-    ]
-    with st.chat_message("assistant"):
-        spinner_text = (
-            "Consultando los documentos locales..."
-            if vectorstore is not None
-            else "Preparando la respuesta..."
-        )
-        with st.spinner(spinner_text):
-            response = answer_question(
-                vectorstore=vectorstore,
-                model_name=model_name,
-                question=question,
-                chat_history=history,
-                document_topic=st.session_state.document_topic,
-            )
-        st.markdown(response)
-    st.session_state.messages.append({"role": "assistant", "content": response})
+with agent_tab:
+    runpy.run_path(str(PROJECT_DIR / "agent_ui.py"), run_name="agent_ui")

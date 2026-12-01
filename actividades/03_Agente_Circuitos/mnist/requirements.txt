@@ -1,0 +1,2 @@
+# Usa las dependencias del proyecto combinado para mantener un solo entorno.
+-r ../requirements.txt
