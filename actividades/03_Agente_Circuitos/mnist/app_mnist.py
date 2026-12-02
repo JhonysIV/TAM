@@ -323,8 +323,8 @@ def render_comparison_tab(artifacts: dict, data: NetworkInput | None) -> None:
     )
 
 
-def render_integrated_mnist_tabs(dense_tab, convolutional_tab, comparison_tab) -> None:
-    """Renderiza los modelos del cuaderno MNIST en las pestañas de la app combinada."""
+def render_integrated_mnist_tabs(dense_tab, convolutional_tab) -> None:
+    """Renderiza los modelos MNIST en las pestañas de la app combinada."""
     networks = load_comparison_networks(str(model_directory()))
 
     with dense_tab:
@@ -347,10 +347,6 @@ def render_integrated_mnist_tabs(dense_tab, convolutional_tab, comparison_tab) -
             networks[NOMBRE_CONVOLUCIONAL],
             data,
         )
-
-    with comparison_tab:
-        render_comparison_tab(networks, data)
-
 
 def _format_count(value) -> str:
     """Formatea un conteo con separador de miles, o `?` si la métrica no existe."""

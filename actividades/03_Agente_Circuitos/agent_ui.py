@@ -1,5 +1,7 @@
 """Interfaz Streamlit retro para el agente local de Circuitos y Dispositivos."""
 
+from pathlib import Path
+
 import httpx
 import streamlit as st
 from ollama import ResponseError
@@ -9,6 +11,7 @@ from agent_backend import (
     answer_question,
     indexed_filenames,
     index_pdfs,
+    open_vectorstore,
 )
 
 MODELS = [
@@ -17,6 +20,31 @@ MODELS = [
     "qwen2.5:7b",
     "llama3.1:8b",
 ]
+BASE_DOCUMENT = Path(__file__).resolve().parent / "docs" / "elementos_electronica.pdf"
+
+
+def _index_documents(pdf_data: list[tuple[str, bytes]], document_topic: str) -> None:
+    with st.spinner("Indexando documentos localmente; la primera vez puede tardar..."):
+        try:
+            st.session_state.vectorstore = index_pdfs(
+                pdf_data,
+                vectorstore=st.session_state.vectorstore,
+                document_topic=document_topic.strip(),
+            )
+        except (httpx.ConnectError, OSError, PdfReadError, ResponseError, ValueError) as error:
+            st.error(
+                f"No se pudieron procesar los PDFs: {error} "
+                "Verifica que Ollama siga activo y vuelve a intentar."
+            )
+        else:
+            st.session_state.indexed_files = indexed_filenames(
+                st.session_state.vectorstore
+            )
+            st.session_state.document_topic = document_topic.strip()
+            st.success(
+                f"Biblioteca local lista: {len(st.session_state.indexed_files)} "
+                "documento(s). El índice se conservará para próximas sesiones."
+            )
 
 
 if __name__ == "__main__":
@@ -96,78 +124,76 @@ st.caption("AGENTE LOCAL · OLLAMA · RESPUESTAS RESPALDADAS POR TUS DOCUMENTOS"
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
-if "vectorstore" not in st.session_state:
-    st.session_state.vectorstore = None
-if "indexed_files" not in st.session_state:
-    st.session_state.indexed_files = []
+if st.session_state.get("vectorstore") is None:
+    st.session_state.vectorstore = open_vectorstore()
+    st.session_state.indexed_files = indexed_filenames(st.session_state.vectorstore)
+elif "indexed_files" not in st.session_state:
+    st.session_state.indexed_files = indexed_filenames(st.session_state.vectorstore)
 if "document_topic" not in st.session_state:
     st.session_state.document_topic = ""
 
 with st.expander("PANEL DE CONTROL", expanded=True):
     model_name = st.selectbox("Modelo de Ollama", MODELS, index=0)
     uploaded_files = st.file_uploader(
-        "Documentos de Circuitos y Dispositivos",
+        "PDFs de consulta (tema libre)",
         type=["pdf"],
         accept_multiple_files=True,
     )
     document_topic = st.text_area(
-        "Explica de qué trata el documento",
+        "Descripción del contenido (opcional)",
         value=st.session_state.document_topic,
         placeholder="Ejemplo: Ley de Ohm, resistencias y circuitos serie/paralelo.",
-        help="Este tema se usará para limitar las respuestas a la información disponible en el PDF.",
+        help=(
+            "Solo es informativa. La respuesta se limitará a la evidencia encontrada "
+            "en el documento base o en los PDFs que cargues."
+        ),
     )
+
+    if BASE_DOCUMENT.is_file():
+        st.caption(f"Documento base disponible: {BASE_DOCUMENT.name}")
+        if st.button("INDEXAR DOCUMENTO BASE", use_container_width=True):
+            try:
+                base_pdf = BASE_DOCUMENT.read_bytes()
+            except OSError as error:
+                st.error(f"No se pudo leer el documento base: {error}")
+            else:
+                _index_documents([(BASE_DOCUMENT.name, base_pdf)], document_topic)
 
     if st.button("PROCESAR / INDEXAR PDF", use_container_width=True):
         if not uploaded_files:
             st.error("Selecciona al menos un archivo PDF.")
-        elif not document_topic.strip():
-            st.error("Explica brevemente de qué trata el documento antes de indexarlo.")
         else:
-            with st.spinner("Añadiendo PDFs a la biblioteca local..."):
-                pdf_data = [
-                    (uploaded_file.name, uploaded_file.getvalue())
-                    for uploaded_file in uploaded_files
-                ]
-                try:
-                    st.session_state.vectorstore = index_pdfs(
-                        pdf_data,
-                        document_topic=document_topic.strip(),
-                    )
-                except (OSError, PdfReadError, ResponseError, ValueError) as error:
-                    st.error(
-                        f"No se pudieron procesar los PDFs: {error} "
-                        "Verifica que Ollama siga activo y vuelve a intentar."
-                    )
-                else:
-                    st.session_state.indexed_files = indexed_filenames(
-                        st.session_state.vectorstore
-                    )
-                    st.session_state.document_topic = document_topic.strip()
-                    st.success(
-                        f"Biblioteca temporal creada: "
-                        f"{len(st.session_state.indexed_files)} documento(s)."
-                    )
+            pdf_data = [
+                (uploaded_file.name, uploaded_file.getvalue())
+                for uploaded_file in uploaded_files
+            ]
+            _index_documents(pdf_data, document_topic)
 
     if st.session_state.indexed_files:
         st.caption("ARCHIVOS INDEXADOS")
         for filename in st.session_state.indexed_files:
             st.caption(f"› {filename}")
-        st.caption("TEMA DESBLOQUEADO")
-        st.caption(st.session_state.document_topic)
+        if st.session_state.document_topic:
+            st.caption("DESCRIPCIÓN DE CONTENIDO")
+            st.caption(st.session_state.document_topic)
 
     if st.button("LIMPIAR CHAT", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
 
     if st.button("QUITAR DOCUMENTOS", use_container_width=True):
-        st.session_state.vectorstore = None
+        st.session_state.vectorstore.delete_collection()
+        st.session_state.vectorstore = open_vectorstore()
         st.session_state.indexed_files = []
         st.session_state.document_topic = ""
         st.session_state.messages = []
         st.rerun()
 
     st.divider()
-    st.caption("Ollama debe estar instalado y ejecutándose en este equipo.")
+    st.caption(
+        "Ollama debe estar instalado y ejecutándose en este equipo. "
+        "Los fragmentos indexados se guardan localmente en chroma_db/."
+    )
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
@@ -197,7 +223,6 @@ if question:
                     model_name=model_name,
                     question=question,
                     chat_history=history,
-                    document_topic=st.session_state.document_topic,
                 )
             except httpx.ConnectError:
                 st.error("No se pudo conectar con Ollama. Inícialo y vuelve a enviar la pregunta.")

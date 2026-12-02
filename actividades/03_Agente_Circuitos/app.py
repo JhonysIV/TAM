@@ -11,6 +11,8 @@ for import_path in (PROJECT_DIR, MNIST_DIR):
         sys.path.insert(0, str(import_path))
 
 from app_mnist import render_integrated_mnist_tabs
+from timeseries_comparison import render_timeseries_comparison_tab
+from regresion.tab import render_regresion_tab
 
 st.set_page_config(
     page_title="Agente y Práctica MNIST",
@@ -19,13 +21,24 @@ st.set_page_config(
 )
 
 st.title("Agente de Circuitos y Práctica MNIST")
-st.caption("Clasificación de dígitos, comparación de redes y consulta de documentos")
-
-dense_tab, convolutional_tab, comparison_tab, agent_tab = st.tabs(
-    ["🔵 Red densa", "🟣 Convolucional", "⚖️ Comparación", "▣ Agente"]
+st.caption(
+    "Clasificación de dígitos, regresión, pronóstico de series de tiempo y consulta de documentos"
 )
 
-render_integrated_mnist_tabs(dense_tab, convolutional_tab, comparison_tab)
+dense_tab, convolutional_tab, regression_tab, timeseries_tab, agent_tab = st.tabs(
+    [
+        "🔵 Red densa",
+        "🟣 Convolucional",
+        "📈 Regresión",
+        "📊 Series de Tiempo",
+        "▣ Agente",
+    ]
+)
+
+render_integrated_mnist_tabs(dense_tab, convolutional_tab)
+with regression_tab:
+    render_regresion_tab()
+render_timeseries_comparison_tab(timeseries_tab)
 
 with agent_tab:
     runpy.run_path(str(PROJECT_DIR / "agent_ui.py"), run_name="agent_ui")
