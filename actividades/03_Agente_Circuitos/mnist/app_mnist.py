@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from explicaciones import render_explicacion_convolucional, render_explicacion_densa
 from tam_mnist.comparacion import (
     NOMBRE_CONVOLUCIONAL,
     NOMBRE_DENSA,
@@ -323,30 +324,47 @@ def render_comparison_tab(artifacts: dict, data: NetworkInput | None) -> None:
     )
 
 
-def render_integrated_mnist_tabs(dense_tab, convolutional_tab) -> None:
-    """Renderiza los modelos MNIST en las pestañas de la app combinada."""
+def render_integrated_mnist_tabs(
+    dense_tab,
+    convolutional_tab,
+    uploaded_files: list,
+    data: NetworkInput | None,
+) -> None:
+    """Renderiza las redes del cuaderno y la comparación en las pestañas de la app combinada."""
     networks = load_comparison_networks(str(model_directory()))
+    base_artifact = load_trained_model(str(model_directory()))
+    if base_artifact is not None:
+        base_model, base_metrics = base_artifact
+        render_sidebar(base_model, base_metrics)
+    else:
+        base_model, base_metrics = None, {}
 
     with dense_tab:
-        uploaded_files, data = render_shared_input()
         dense_artifact = networks[NOMBRE_DENSA]
-        if dense_artifact is None:
-            st.error(MENSAJE_SIN_REDES)
-            st.code("python mnist/entrenar_comparacion.py", language="bash")
+        render_explicacion_densa(dense_artifact, data)
+        st.divider()
+        st.subheader("Red densa 64-16 del cuaderno")
+        if base_model is None:
+            st.error(MENSAJE_SIN_MODELO)
+            st.code(COMANDO_ENTRENAMIENTO, language="bash")
         else:
-            model, metrics = dense_artifact
-            st.subheader(REDES[NOMBRE_DENSA].titulo)
-            st.caption(describe_metrics(metrics))
-            render_upload_tab(model, uploaded_files)
-            st.divider()
-            render_anatomy(NOMBRE_DENSA, model, data)
+            st.caption(describe_metrics(base_metrics))
+            render_upload_tab(base_model, uploaded_files)
+        st.divider()
+        render_network_view(NOMBRE_DENSA, dense_artifact, data)
 
     with convolutional_tab:
+        conv_artifact = networks[NOMBRE_CONVOLUCIONAL]
+        render_explicacion_convolucional(conv_artifact, data)
+        st.divider()
         render_network_view(
             NOMBRE_CONVOLUCIONAL,
-            networks[NOMBRE_CONVOLUCIONAL],
+            conv_artifact,
             data,
         )
+        st.divider()
+        render_comparison_tab(networks, data)
+
 
 def _format_count(value) -> str:
     """Formatea un conteo con separador de miles, o `?` si la métrica no existe."""

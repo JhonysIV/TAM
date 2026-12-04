@@ -12,6 +12,7 @@ from agent_backend import (
     indexed_filenames,
     index_pdfs,
     open_vectorstore,
+    remove_pdf,
 )
 
 MODELS = [
@@ -126,8 +127,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if st.session_state.get("vectorstore") is None:
     st.session_state.vectorstore = open_vectorstore()
-    st.session_state.indexed_files = indexed_filenames(st.session_state.vectorstore)
-elif "indexed_files" not in st.session_state:
+if st.session_state.get("vectorstore") is not None:
     st.session_state.indexed_files = indexed_filenames(st.session_state.vectorstore)
 if "document_topic" not in st.session_state:
     st.session_state.document_topic = ""
@@ -172,7 +172,16 @@ with st.expander("PANEL DE CONTROL", expanded=True):
     if st.session_state.indexed_files:
         st.caption("ARCHIVOS INDEXADOS")
         for filename in st.session_state.indexed_files:
-            st.caption(f"› {filename}")
+            name_column, action_column = st.columns([4, 1])
+            with name_column:
+                st.caption(f"› {filename}")
+            with action_column:
+                if st.button("QUITAR", key=f"remove_pdf_{filename}"):
+                    remove_pdf(st.session_state.vectorstore, filename)
+                    st.session_state.indexed_files = indexed_filenames(
+                        st.session_state.vectorstore
+                    )
+                    st.rerun()
         if st.session_state.document_topic:
             st.caption("DESCRIPCIÓN DE CONTENIDO")
             st.caption(st.session_state.document_topic)

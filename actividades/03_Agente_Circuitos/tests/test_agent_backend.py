@@ -64,7 +64,7 @@ def test_answer_question_limits_retrieval_and_history(monkeypatch):
     assert response.startswith("Respuesta")
     assert "Fuentes: electronica.pdf, pág. 1" in response
     assert "electronica.pdf, pág. 4" in response
-    assert vectorstore.requested_k == 4
+    assert vectorstore.requested_k == agent_backend.RETRIEVAL_CANDIDATES
     assert "fragmento-4" in llm.prompt
     assert "fragmento-5" not in llm.prompt
     assert "mensaje-antiguo" not in llm.prompt
@@ -101,6 +101,52 @@ def test_answer_question_rejects_weak_semantic_matches(monkeypatch):
     )
 
     assert response == agent_backend.NO_EVIDENCE
+
+
+def test_answer_question_uses_lexical_support_for_moderate_matches(monkeypatch):
+    class StubVectorstore:
+        def similarity_search_with_relevance_scores(self, question, k):
+            return [
+                (
+                    SimpleNamespace(
+                        page_content=(
+                            "El Pastor Alemán es una raza originaria de Alemania."
+                        ),
+                        metadata={"source": "Razas.pdf", "page_number": 2},
+                    ),
+                    0.38,
+                )
+            ]
+
+    class StubLLM:
+        def invoke(self, prompt):
+            assert "Pastor Alemán" in prompt
+            return SimpleNamespace(content="El documento indica su origen.")
+
+    monkeypatch.setattr(agent_backend, "get_llm", lambda _: StubLLM())
+
+    response = agent_backend.answer_question(
+        StubVectorstore(),
+        "modelo-local",
+        "¿De dónde viene el Pastor Alemán?",
+    )
+
+    assert response.startswith("El documento indica")
+    assert "Fuentes: Razas.pdf, pág. 2" in response
+
+
+def test_remove_pdf_deletes_only_the_selected_source():
+    class StubVectorstore:
+        where = None
+
+        def delete(self, where):
+            self.where = where
+
+    vectorstore = StubVectorstore()
+
+    agent_backend.remove_pdf(vectorstore, "../Razas.pdf")
+
+    assert vectorstore.where == {"source": "Razas.pdf"}
 
 
 def test_answer_question_allows_topics_from_uploaded_documents(monkeypatch):
